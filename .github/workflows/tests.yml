@@ -5,6 +5,7 @@ name: tests
 
 on:
   pull_request:
+    types: [opened, reopened, synchronize, ready_for_review, converted_to_draft]
   push:
     branches: [main]
 
@@ -15,6 +16,7 @@ concurrency:
 
 jobs:
   unit:
+    if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     # Pin to a stable runner while ubuntu-latest transitions to Ubuntu 26.04.
     # Tooling (including ffmpeg/fonts) differs during the rollout.
     runs-on: ubuntu-24.04
