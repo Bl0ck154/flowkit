@@ -60,6 +60,9 @@ IMAGE_UI_SUBMIT_OFFSETS_S = (0.0, 0.5, 1.5, 2.5)
 # This is FlowKit resilience policy; the current UI was not observed to retry
 # automatically after the same failure.
 IMAGE_TRANSIENT_RETRY_DELAY_S = 34.0
+# Accepted images finish asynchronously since December 2026.
+IMAGE_READY_POLL_S = 3.0
+IMAGE_READY_TIMEOUT_S = 180.0
 IMAGE_TRANSIENT_MAX_ATTEMPTS = 2
 
 
@@ -846,9 +849,12 @@ class FlowClient:
                     fb.RPC_GEN_IMAGE, freq, fb.CAPTCHA_IMAGE
                 )
                 generated = fb.read_images(payload)
-                if not generated:
+                if generated:
+                    return generated[0]
+                media_id = fb.read_submitted_image_id(payload, pid)
+                if not media_id:
                     raise fb.FlowBatchError("Image generation returned no media url")
-                return generated[0]
+                return await self._wait_for_image(media_id)
 
             async def run_wave(indices: list[int]) -> dict[int, object]:
                 # Flow's UI starts variants as separate single-image RPCs with a
@@ -913,6 +919,23 @@ class FlowClient:
                 for index, error in sorted(failures.items())
             ]
         return {"status": 200, "data": data}
+
+    async def _wait_for_image(self, media_id: str) -> "fb.GeneratedImage":
+        """Poll an accepted image until its url exists. Never submits again."""
+        deadline = time.monotonic() + IMAGE_READY_TIMEOUT_S
+        last: Exception | None = None
+        while time.monotonic() < deadline:
+            try:
+                urls = await self._batch_media_urls(media_id)
+                if urls.image:
+                    return fb.GeneratedImage(media_id=media_id, url=urls.image)
+            except (fb.RpcError, fb.FlowBatchError) as exc:
+                last = exc  # an unfinished media record can answer with an error
+            await asyncio.sleep(IMAGE_READY_POLL_S)
+        raise fb.FlowBatchError(
+            f"Image {media_id} was accepted but not ready after {IMAGE_READY_TIMEOUT_S:.0f}s"
+            + (f" (last answer: {last})" if last else "")
+        )
 
     async def edit_image(self, prompt: str, source_media_id: str,
                           project_id: str,

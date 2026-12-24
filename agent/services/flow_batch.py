@@ -704,6 +704,18 @@ def read_images(payload: Any) -> list[GeneratedImage]:
     return images
 
 
+def read_submitted_image_id(payload: Any, project_id: str) -> Optional[str]:
+    """Media id of an image Flow accepted but has not finished yet.
+
+    The composer RPC answers with `[mediaId, projectId, workflowId, ...]` and no
+    url; the picture appears under that id a little later.
+    """
+    for record in _walk_lists(payload):
+        if len(record) > 1 and record[1] == project_id and isinstance(record[0], str) and record[0]:
+            return record[0]
+    return None
+
+
 def read_uploaded_media_id(payload: Any) -> str:
     """`[[mediaId, projectId, operationId, "CAE", …]]` — the id is the handle a
     later generate passes as a reference."""
