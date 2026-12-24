@@ -7,7 +7,8 @@ Base URL: `http://127.0.0.1:8100`
 
 Before ANY workflow:
 ```bash
-curl -s http://127.0.0.1:8100/health
+# For Flow generation, wake the browser explicitly; passive checks use /health.
+curl -s 'http://127.0.0.1:8100/health?wake=1'
 # Flow mode must return: {"extension_connected": true}
 # Assistant mode (MEDIA_PROVIDER=assistant or provider=assistant per request):
 # extension_connected may be false — no Chrome extension needed.
@@ -37,7 +38,7 @@ curl -s http://127.0.0.1:8100/health
 
 ```
 0. Research          /fk-research "topic" (fact-check via web search, save to .omc/research/)
-1. Health check      GET  /health → extension_connected: true
+1. Health check      GET  /health?wake=1 → extension_connected: true
 2. Create project    POST /api/projects (with entities + material, story from research)
 3. Create video      POST /api/videos
 4. Create scenes     POST /api/scenes (with character_names, chain_type)

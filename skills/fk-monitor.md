@@ -19,7 +19,7 @@ Usage: `/fk-monitor [project_id] [orientation] [--download] [--interval N]`
 ## Prerequisites
 
 ```bash
-curl -s http://127.0.0.1:8100/health
+curl -s 'http://127.0.0.1:8100/health?wake=1'
 # extension_connected must be true
 ```
 

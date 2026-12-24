@@ -537,7 +537,7 @@ Save at `.omc/research/<slug>_ep<NN>_script.json`:
 ```
 
 ### O.2 Pipeline Ingestion Protocol
-1. Verify daemon: `curl -s http://127.0.0.1:8100/health` → `{"extension_connected": true}`.
+1. Verify daemon: `curl -s 'http://127.0.0.1:8100/health?wake=1'` → `{"extension_connected": true}`.
 2. Create video entry: `POST /api/videos` with `project_id`, `title`, `orientation`.
 3. Create scenes: `POST /api/scenes` (only approved schema fields).
 4. Patch narration: `PATCH /api/scenes/{sid}` with `{"narrator_text": "..."}`.

@@ -16,7 +16,7 @@ If no project_id provided, use `GET /api/active-project` or list projects via `G
 ## Step 1: Check health
 
 ```bash
-curl -s http://127.0.0.1:8100/health
+curl -s 'http://127.0.0.1:8100/health?wake=1'
 ```
 Must have `extension_connected: true`. Abort if not.
 

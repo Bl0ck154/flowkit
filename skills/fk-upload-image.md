@@ -7,7 +7,7 @@ Useful for: setting channel icons, covers, or any local image as an entity refer
 ## Step 1: Check health
 
 ```bash
-curl -s http://127.0.0.1:8100/health
+curl -s 'http://127.0.0.1:8100/health?wake=1'
 ```
 Must have `extension_connected: true`. Abort if not.
 

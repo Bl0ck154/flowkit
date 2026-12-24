@@ -107,7 +107,33 @@ async def _open_settings(page: Any) -> Any:
     return settings
 
 
+# Flow (Dec 2026) moved aspect ratios from icon radios into a dropdown menu
+# (flow-aspect-ratio-menu) whose items are role=menuitemradio "16:9 Widescreen".
+ASPECT_MENU_LABELS = {
+    "crop_16_9": "16:9",
+    "crop_9_16": "9:16",
+    "crop_square": "1:1",
+    "crop_landscape": "4:3",
+    "crop_portrait": "3:4",
+}
+
+
+async def _select_aspect_menu(page: Any, label: str) -> None:
+    trigger = page.locator("flow-aspect-ratio-menu button").first
+    await trigger.wait_for(state="visible", timeout=8_000)
+    if ((await trigger.inner_text()) or "").strip().startswith(label):
+        return
+    await trigger.click()
+    item = page.locator('[role="menuitemradio"]').filter(has_text=label).first
+    await item.wait_for(state="visible", timeout=5_000)
+    await item.click()
+    await page.wait_for_timeout(300)
+
+
 async def _click_radio_icon(page: Any, icon: str) -> None:
+    if icon in ASPECT_MENU_LABELS and await page.locator("flow-aspect-ratio-menu button").count():
+        await _select_aspect_menu(page, ASPECT_MENU_LABELS[icon])
+        return
     locator = page.locator('button[role="radio"]').filter(
         has=page.locator("mat-icon", has_text=icon)
     ).first

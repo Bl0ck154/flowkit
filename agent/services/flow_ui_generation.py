@@ -418,7 +418,36 @@ async def _open_settings(cdp: _CDP) -> None:
         await asyncio.sleep(.3)
 
 
+_ASPECT_MENU_LABELS = {
+    "crop_16_9": "16:9",
+    "crop_9_16": "9:16",
+    "crop_square": "1:1",
+    "crop_landscape": "4:3",
+    "crop_portrait": "3:4",
+}
+
+
+async def _select_aspect_menu(cdp: _CDP, label: str) -> None:
+    # Flow (Dec 2026) moved aspect ratios from icon radios into a dropdown.
+    trigger = "document.querySelector('flow-aspect-ratio-menu button')"
+    current = await cdp.evaluate(f"(() => {{const b={trigger}; return b ? (b.innerText||'').trim() : null}})()")
+    if current is None:
+        raise RuntimeError("Flow UI aspect ratio menu not found")
+    if current.startswith(label):
+        return
+    await cdp.trusted_click(trigger)
+    await asyncio.sleep(.5)
+    item = f"[...document.querySelectorAll('[role=\"menuitemradio\"]')].find(x=>(x.innerText||'').trim().startsWith({json.dumps(label)}))"
+    if not await cdp.evaluate(f"!!({item})"):
+        raise RuntimeError(f"Flow UI aspect ratio option not found: {label}")
+    await cdp.trusted_click(item)
+    await asyncio.sleep(.3)
+
+
 async def _click_radio_icon(cdp: _CDP, icon: str) -> None:
+    if icon in _ASPECT_MENU_LABELS and await cdp.evaluate("!!document.querySelector('flow-aspect-ratio-menu button')"):
+        await _select_aspect_menu(cdp, _ASPECT_MENU_LABELS[icon])
+        return
     expression = f"[...document.querySelectorAll('button[role=\"radio\"]')].find(x=>x.querySelector('mat-icon')?.textContent.trim()==={json.dumps(icon)})"
     state = await cdp.evaluate(
         f"(() => {{const b=({expression}); return b ? {{exists:true,checked:b.getAttribute('aria-checked')==='true'}} : {{exists:false,checked:false}};}})()"

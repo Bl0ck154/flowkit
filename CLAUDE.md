@@ -5,12 +5,14 @@ Base URL: `http://127.0.0.1:8100`
 ## Pre-flight
 
 ```bash
-curl -s http://127.0.0.1:8100/health
+curl -s 'http://127.0.0.1:8100/health?wake=1'
 # Must return: {"extension_connected": true}
 
 curl -s http://127.0.0.1:8100/api/flow/status
 # Must return: {"transport": "batch", "flow_project_id": "<uuid>", ...}
 ```
+
+Passive `/health` never wakes the browser; `browser_sleeping: true` is normal idle state. Use `/health?wake=1` before Flow work.
 
 Also needed: **one signed-in `https://flow.google.com/` tab left open**. Only the
 page can sign a Flow request, so nothing works headless.
