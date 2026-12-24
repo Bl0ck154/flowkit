@@ -221,3 +221,54 @@ async def test_no_consent_dialog_is_a_no_op():
     page = ConsentPage(shown=False)
     await pw._require_upload_consent(page)
     assert page.pressed == []
+
+
+MEDIA_ID = "aaaaaaaa-bbbb-cccc-dddd-eeeeeeeeeeee"
+WORKFLOW = "bbbbbbbb-cccc-dddd-eeee-ffffffffffff"
+ACCEPTED = [[[WORKFLOW, None, None, ["title"], PROJECT]], [[MEDIA_ID, PROJECT, WORKFLOW]]]
+
+
+def test_submitted_image_id_is_the_media_not_the_workflow():
+    assert fb.read_submitted_image_id(ACCEPTED, PROJECT) == MEDIA_ID
+    assert fb.read_submitted_image_id([[WORKFLOW, None]], PROJECT) is None
+
+
+def image_client(monkeypatch, answers):
+    from agent.services import flow_client as module
+
+    client = module.FlowClient()
+    submits = []
+
+    async def submit(rpcid, *_args, **_kw):
+        submits.append(rpcid)
+        return ACCEPTED
+
+    async def media(media_id):
+        answer = answers.pop(0) if len(answers) > 1 else answers[0]
+        if isinstance(answer, Exception):
+            raise answer
+        return fb.MediaUrls(media_id=media_id, image=answer)
+
+    async def no_sleep(_s):
+        pass
+
+    client._batch_payload, client._batch_media_urls = submit, media
+    monkeypatch.setattr(module.asyncio, "sleep", no_sleep)
+    return module, client, submits
+
+
+async def test_accepted_image_is_awaited_and_submitted_once(monkeypatch):
+    url = f"https://{fb.MEDIA_HOST}/image/{MEDIA_ID}?sig=x"
+    _, client, submits = image_client(
+        monkeypatch, [fb.RpcError(fb.RPC_MEDIA, [5]), None, url])
+    result = await client.generate_images("fox", PROJECT)
+    assert result["data"]["media"][0]["image"]["generatedImage"] == {"mediaId": MEDIA_ID, "fifeUrl": url}
+    assert submits == [fb.RPC_GEN_IMAGE]
+
+
+async def test_image_that_never_finishes_reports_its_id(monkeypatch):
+    module, client, submits = image_client(monkeypatch, [None])
+    monkeypatch.setattr(module, "IMAGE_READY_TIMEOUT_S", 0.05)
+    result = await client.generate_images("fox", PROJECT)
+    assert MEDIA_ID in result["error"] and "not ready" in result["error"]
+    assert submits == [fb.RPC_GEN_IMAGE]
