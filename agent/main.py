@@ -36,6 +36,7 @@ from agent.api.active_project import router as active_project_router
 from agent.worker.processor import get_worker_controller
 from agent.services.flow_client import get_flow_client
 from agent.services import remote_flow_worker
+from agent.services.browser_power import browser_power, needs_browser
 from agent.services.event_bus import event_bus
 from agent.sdk import init_sdk
 
@@ -219,10 +220,12 @@ async def lifespan(app: FastAPI):
     ws_task = asyncio.create_task(run_ws_server())
     remote_worker_task = asyncio.create_task(run_remote_worker_ws_server())
     worker_task = asyncio.create_task(controller.start())
+    power_task = asyncio.create_task(browser_power.run())
     logger.info("WS servers + worker started")
 
     yield
 
+    power_task.cancel()
     controller.request_shutdown()
     await controller.drain()
     ws_task.cancel()
@@ -271,6 +274,18 @@ async def reject_cross_site(request: Request, call_next):
         logger.warning("Refused cross-site %s %s (origin=%s)",
                        request.method, request.url.path, origin)
         return JSONResponse({"detail": "cross-site request refused"}, status_code=403)
+    if needs_browser(request.url.path, request.method, request.query_params):
+        browser_power.active += 1
+        try:
+            try:
+                await browser_power.wake()
+            except Exception as exc:
+                logger.warning("FlowKit browser wake failed: %s", exc)
+                return JSONResponse({"detail": "Flow browser unavailable; check browser/login"}, status_code=503)
+            return await call_next(request)
+        finally:
+            browser_power.active -= 1
+            browser_power.last = __import__("time").monotonic()
     return await call_next(request)
 
 
@@ -544,6 +559,13 @@ async def ext_find_actions():
     return await client._send("find_actions", {})
 
 
+@app.post("/api/flow/browser-sleep")
+async def sleep_browser():
+    if not await browser_power.sleep(force=True):
+        raise HTTPException(409, "Browser not idle or sleep disabled")
+    return {"browser_sleeping": True}
+
+
 @app.get("/health")
 async def health():
     client = get_flow_client()
@@ -551,6 +573,7 @@ async def health():
         "status": "ok",
         "version": app.version,
         "extension_connected": client.connected,
+        "browser_sleeping": browser_power.sleeping and not client.connected,
         "ws": client.ws_stats,
     }
 

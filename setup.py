@@ -161,7 +161,7 @@ _PIPELINE_OVERVIEW = """\
 
 ```
 0. Research          /fk-research "topic" (fact-check via web search, save to .omc/research/)
-1. Health check      GET  /health → extension_connected: true
+1. Health check      GET  /health?wake=1 → extension_connected: true
 2. Create project    POST /api/projects (with entities + material, story from research)
 3. Create video      POST /api/videos
 4. Create scenes     POST /api/scenes (with character_names, chain_type)
@@ -215,7 +215,8 @@ def _agents_md_body(skills, title):
         f"## Pre-flight\n\n"
         f"Before ANY workflow:\n"
         f"```bash\n"
-        f"curl -s http://127.0.0.1:8100/health\n"
+        f"# For Flow generation, wake the browser explicitly; passive checks use /health.\n"
+        f"curl -s 'http://127.0.0.1:8100/health?wake=1'\n"
         f"# Flow mode must return: {{\"extension_connected\": true}}\n"
         f"# Assistant mode (MEDIA_PROVIDER=assistant or provider=assistant per request):\n"
         f"# extension_connected may be false — no Chrome extension needed.\n"

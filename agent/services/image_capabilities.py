@@ -26,6 +26,8 @@ _IGNORED_DISCOVERED_PARTS = ("_VERTEX", "_UPSAMPLE_")
 
 _KNOWN_LABELS = {
     "GEM_PIX_2": "Nano Banana Pro",
+    "PAPER_VOLCANO": "Nano Banana 3",
+    "BELUGA": "Nano Banana 2.1",
     "NARWHAL": "Nano Banana 2",
     "HARBOR_SEAL": "Nano Banana 2 Lite",
 }
@@ -95,7 +97,8 @@ async def discover_frontend_image_models(*, refresh: bool = False) -> set[str]:
             continue
         discovered.update(_extract_models(source))
 
-    _cache = (now, set(discovered))
+    if discovered:  # a tab still booting must not hide models for an hour
+        _cache = (now, set(discovered))
     return discovered
 
 

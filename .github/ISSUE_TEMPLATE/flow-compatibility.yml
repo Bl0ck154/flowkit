@@ -15,7 +15,7 @@ body:
     attributes:
       label: FlowKit commit
       description: Output of `git rev-parse --short HEAD`.
-      placeholder: 35695a2
+      placeholder: abc1234
     validations:
       required: true
 
@@ -72,6 +72,19 @@ body:
         - Not tested
     validations:
       required: true
+
+  - type: input
+    id: extension
+    attributes:
+      label: Extension and browser versions (if relevant)
+      description: FlowKit extension version from chrome://extensions and Chrome/Chromium version.
+      placeholder: "Extension 0.x.x, Chrome 1xx"
+
+  - type: textarea
+    id: reproduce
+    attributes:
+      label: Minimal reproduction steps
+      description: Describe the smallest safe sequence that reproduces the problem; use dummy prompts and redact private IDs.
 
   - type: textarea
     id: notes

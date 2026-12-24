@@ -286,6 +286,8 @@ curl http://127.0.0.1:8100/health
 curl http://127.0.0.1:8100/api/flow/status
 ```
 
+When the optional browser idle controller is enabled, `/health` is passive and reports `browser_sleeping: true` while Chrome is stopped. `/health?wake=1` and Flow API requests wake the same persistent browser profile; queued Flow work also wakes it. The controller does not stop Chrome with active work or an open VNC/CDP session. Manual sleep: `POST /api/flow/browser-sleep` (returns 409 while busy).
+
 You **do not need to manually pin one permanent Flow project** for normal direct API usage. FlowKit can create and rotate session projects itself, while callers can still explicitly reuse an existing `project_id` when they need long-lived project context.
 
 **Using the Muse provider (`muse2api`)?** It needs a second service: the
@@ -596,6 +598,7 @@ curl -X POST http://127.0.0.1:8100/api/flow/generate-image \
 Available configured image families include:
 
 ```text
+NANO_BANANA_3
 NANO_BANANA_PRO
 NANO_BANANA_2
 NANO_BANANA_2_LITE

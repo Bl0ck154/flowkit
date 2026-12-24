@@ -38,6 +38,9 @@ RPC_CREATE_PROJECT = "jHPbke"
 RPC_GEN_IMAGE = "ogiZ0b"
 RPC_GEN_VIDEO = "eb1hJf"
 RPC_GEN_VIDEO_TEXT = "YhhmEf"
+#: Second image submit RPC, seen from Flow's composer since December 2026. Its
+#: response keeps generated media in the same slot as `ogiZ0b`.
+RPC_GEN_IMAGE_COMPOSER = "Z9cAtf"
 RPC_GEN_VIDEO_FIRST_LAST = "nprQif"
 RPC_GEN_VIDEO_REFERENCES = "MZZa6b"
 RPC_OPERATION = "jwpduf"
@@ -67,13 +70,16 @@ CAPTCHA_SLOT = "__CAPTCHA__"
 #: (`NARWHAL`) has answered `[5]` NOT_FOUND in every project since early
 #: October 2026, so the NANO_BANANA_2 nickname now lands on its successor.
 IMAGE_MODELS = {
-    "GEM_PIX_2", "NARWHAL", "HARBOR_SEAL",
+    "GEM_PIX_2", "NARWHAL", "HARBOR_SEAL", "PAPER_VOLCANO",
     "BELUGA", "BELUGA_THINKING_LOW", "BELUGA_THINKING_MED", "BELUGA_THINKING_HIGH",
 }
 IMAGE_MODEL = "GEM_PIX_2"
 
 #: Friendly aliases. Exact Flow wire ids work too.
 IMAGE_MODEL_BY_NICKNAME = {
+    # `paper_volcano` is Flow's family id for Nano Banana 3. The browser UI
+    # backend selects it by label; its direct wire spelling is unconfirmed.
+    "NANO_BANANA_3": "PAPER_VOLCANO",
     "NANO_BANANA_PRO": "GEM_PIX_2",
     "NANO_BANANA_2_1": "BELUGA",
     "NANO_BANANA_2": "BELUGA",
@@ -340,11 +346,18 @@ def parse_envelope(text: str) -> list[RpcResult]:
     return results
 
 
+def accepted_rpcids(rpcid: str) -> tuple[str, ...]:
+    """Wire RPCs Flow's own UI may use for one logical FlowKit RPC."""
+    if rpcid == RPC_GEN_IMAGE:
+        return (RPC_GEN_IMAGE, RPC_GEN_IMAGE_COMPOSER)
+    return (rpcid,)
+
+
 def first_payload(text: str, rpcid: str) -> Any:
     """The payload of the first matching envelope, or raise what went wrong."""
     results = parse_envelope(text)
     for result in results:
-        if result.rpcid != rpcid:
+        if result.rpcid not in accepted_rpcids(rpcid):
             continue
         if not result.ok:
             raise RpcError(rpcid, result.error)

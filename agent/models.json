@@ -54,6 +54,7 @@
     "VIDEO_RESOLUTION_1080P": "veo_3_1_upsampler_1080p"
   },
   "image_models": {
+    "NANO_BANANA_3": "PAPER_VOLCANO",
     "NANO_BANANA_PRO": "GEM_PIX_2",
     "NANO_BANANA_2_1": "BELUGA",
     "NANO_BANANA_2": "BELUGA",

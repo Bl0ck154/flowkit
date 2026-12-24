@@ -14,23 +14,27 @@ import os
 from pathlib import Path
 from typing import Any
 
+from agent.services import flow_batch as fb
 from agent.services.flow_payload_drift import compare_and_record
 from agent.services.omni_model_versions import (
     is_omni_12_label, matches_model_label, estimate_omni_12_credits,
 )
 from agent.services.flow_ui_generation import (
     UIGenerationSpec,
-    _IMAGE_MODEL_LABELS,
     _consume_fresh_media_refresh,
     _image_aspect_icon,
     _picker_asb_url,
     _video_aspect_icon,
     _video_model_label,
     cached_uploaded_media_path,
+    image_model_labels,
     parse_generation_spec,
 )
 
 logger = logging.getLogger(__name__)
+#: 1k matches the sizes the API documents; 2k is free but four times the pixels.
+_IMAGE_RESOLUTION = os.environ.get("FLOW_UI_IMAGE_RESOLUTION", "1k")
+_THINKING_LABELS = {"LOW": "Low", "MED": "Medium", "HIGH": "High"}
 _CDP_ENDPOINT = os.environ.get("FLOW_CHROME_CDP", "http://127.0.0.1:9224")
 
 
@@ -107,7 +111,33 @@ async def _open_settings(page: Any) -> Any:
     return settings
 
 
+# Flow (Dec 2026) moved aspect ratios from icon radios into a dropdown menu
+# (flow-aspect-ratio-menu) whose items are role=menuitemradio "16:9 Widescreen".
+ASPECT_MENU_LABELS = {
+    "crop_16_9": "16:9",
+    "crop_9_16": "9:16",
+    "crop_square": "1:1",
+    "crop_landscape": "4:3",
+    "crop_portrait": "3:4",
+}
+
+
+async def _select_aspect_menu(page: Any, label: str) -> None:
+    trigger = page.locator("flow-aspect-ratio-menu button").first
+    await trigger.wait_for(state="visible", timeout=8_000)
+    if ((await trigger.inner_text()) or "").strip().startswith(label):
+        return
+    await trigger.click()
+    item = page.locator('[role="menuitemradio"]').filter(has_text=label).first
+    await item.wait_for(state="visible", timeout=5_000)
+    await item.click()
+    await page.wait_for_timeout(300)
+
+
 async def _click_radio_icon(page: Any, icon: str) -> None:
+    if icon in ASPECT_MENU_LABELS and await page.locator("flow-aspect-ratio-menu button").count():
+        await _select_aspect_menu(page, ASPECT_MENU_LABELS[icon])
+        return
     locator = page.locator('button[role="radio"]').filter(
         has=page.locator("mat-icon", has_text=icon)
     ).first
@@ -137,7 +167,8 @@ async def _click_radio_text(page: Any, prefix: str) -> None:
     raise RuntimeError(f"Flow UI radio not found: {prefix}")
 
 
-async def _select_model(page: Any, label: str) -> None:
+async def _select_model(page: Any, wanted: str | tuple[str, ...]) -> None:
+    labels = (wanted,) if isinstance(wanted, str) else wanted
     candidates = page.locator("button").filter(
         has=page.locator("mat-icon", has_text="arrow_drop_down")
     )
@@ -149,7 +180,7 @@ async def _select_model(page: Any, label: str) -> None:
         text = (await item.inner_text()).strip()
         if any(name in text for name in ("Nano Banana", "Omni", "Veo")):
             trigger = item
-            if matches_model_label(text, label):
+            if matches_model_label(text, labels[0]):
                 return
             break
     if trigger is None:
@@ -157,16 +188,33 @@ async def _select_model(page: Any, label: str) -> None:
     await trigger.click()
     await page.wait_for_timeout(300)
     options = page.locator('[role="menuitem"]:visible')
+    offered = [options.nth(i) for i in range(await options.count())]
+    names = [(await item.inner_text()).strip() for item in offered]
     chosen = None
-    for i in range(await options.count()):
-        item = options.nth(i)
-        if matches_model_label((await item.inner_text()).strip(), label):
-            chosen = item
+    for label in labels:
+        chosen = next((o for o, n in zip(offered, names) if matches_model_label(n, label)), None)
+        if chosen is not None:
+            if label != labels[0]:
+                logger.warning("Flow no longer offers %s; using its successor %s", labels[0], label)
             break
     if chosen is None:
-        raise RuntimeError(f"Flow UI model option not found: {label}")
+        raise RuntimeError(
+            f"Flow UI model option not found: {' / '.join(labels)} (offered: {', '.join(names)})"
+        )
     await chosen.click()
     await page.wait_for_timeout(300)
+
+
+async def _select_image_resolution(page: Any, resolution: str) -> None:
+    """Pin native 1k/2k where the model offers it; Flow remembers the last pick."""
+    buttons = page.locator('button[role="radio"]:visible')
+    for i in range(await buttons.count()):
+        item = buttons.nth(i)
+        if (await item.inner_text()).strip().casefold() == resolution.casefold():
+            if await item.get_attribute("aria-checked") != "true":
+                await item.click()
+                await page.wait_for_timeout(200)
+            return
 
 
 async def _select_omni_12_duration(page: Any, seconds: int) -> None:
@@ -396,7 +444,11 @@ async def _configure(page: Any, spec: UIGenerationSpec) -> None:
             raise RuntimeError("UI_GENERATION_UNSUPPORTED: base-image editing is not yet mapped")
         await _click_radio_icon(page, "image")
         await _click_radio_icon(page, _image_aspect_icon(spec.aspect))
-        await _select_model(page, _IMAGE_MODEL_LABELS.get(spec.model, "Nano Banana 2"))
+        await _select_model(page, image_model_labels(spec.model))
+        await _select_image_resolution(page, _IMAGE_RESOLUTION)
+        thinking = _THINKING_LABELS.get(spec.model.rpartition("_THINKING_")[2])
+        if thinking:
+            await _click_radio_text(page, thinking)
         await _click_radio_text(page, f"x{max(1, min(4, spec.count))}")
         await settings.click()
         await page.wait_for_timeout(300)
@@ -433,6 +485,13 @@ async def _configure(page: Any, spec: UIGenerationSpec) -> None:
                 await _attach_ingredient(page, spec, media_id)
             await _close_ingredient_picker(page)
     await _set_prompt(page, spec.prompt)
+
+
+def _is_generation_url(url: Any, rpcid: str) -> bool:
+    value = str(url)
+    return "batchexecute" in value and any(
+        f"rpcids={wire}" in value for wire in fb.accepted_rpcids(rpcid)
+    )
 
 
 async def _capture_generation_response(route: Any, generated: Any, timeout: float) -> None:
@@ -498,8 +557,7 @@ async def run_flow_playwright_generation(
         # route.fetch forwards the intercepted request exactly once; route.fulfill
         # returns those same response bytes to the real Flow frontend.
         def is_generation_url(url: Any) -> bool:
-            value = str(url)
-            return "batchexecute" in value and f"rpcids={rpcid}" in value
+            return _is_generation_url(url, rpcid)
 
         async def on_generation_route(route: Any) -> None:
             await _capture_generation_response(route, generated, timeout)

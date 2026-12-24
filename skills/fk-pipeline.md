@@ -470,7 +470,7 @@ Cycle 12 / next poll in 15s...
 
 | Issue | Fix |
 |-------|-----|
-| `extension_connected: false` | Chrome extension disconnected — reload extension |
+| `extension_connected: false` | If `browser_sleeping: true`, call `/health?wake=1`; otherwise diagnose the extension connection |
 | Stage stuck at 0/N | Check `/api/requests?status=FAILED` for errors |
 | Upscale TIER_ONE error | Account is TIER_ONE — skip `--upscale` |
 | Downloads 4KB XML error | Write URL to temp file, re-curl |
