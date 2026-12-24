@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "Flow Kit",
-  "version": "0.5.5",
+  "version": "0.5.6",
   "description": "Local agent bridge for Google Flow — runs batchexecute RPCs inside a signed-in flow.google.com tab, mints reCAPTCHA with hijack bypass, proxies API calls",
   "permissions": [
     "storage",

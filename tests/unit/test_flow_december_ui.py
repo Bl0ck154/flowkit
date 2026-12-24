@@ -109,13 +109,13 @@ def test_nano_banana_3_nickname():
 
 async def test_native_resolution_is_pinned_when_offered():
     page = FakePage(radios=[("1k", False), ("2k", True)])
-    await pw._select_image_resolution(page, "1k")
+    await pw._select_optional_radio(page, "1k")
     assert page.clicked == ["1k"]
 
 
 async def test_native_resolution_is_optional():
     page = FakePage(radios=[("x1", True)])
-    await pw._select_image_resolution(page, "1k")
+    await pw._select_optional_radio(page, "1k")
     assert page.clicked == []
 
 
@@ -157,3 +157,67 @@ async def test_empty_model_discovery_is_not_cached(monkeypatch):
     monkeypatch.setattr(image_capabilities, "_targets", no_targets)
     assert await image_capabilities.discover_frontend_image_models() == set()
     assert image_capabilities._cache is None
+
+
+async def test_veo_without_resolution_control_configures(monkeypatch):
+    """Veo 3.1 Lite's frame mode has no 720p radio (live, 24 December 2026)."""
+    seen = []
+
+    def record(name):
+        async def call(_page, *args, **_kw):
+            seen.append((name, args))
+            return FakeButton(FakePage(), "settings")
+        return call
+
+    for name in ("_open_settings", "_click_radio_icon", "_select_model", "_click_radio_text",
+                 "_clear_selected_media", "_attach_frame", "_set_prompt"):
+        monkeypatch.setattr(pw, name, record(name))
+    page = FakePage(radios=[("x1", True), ("x2", False)])
+    freq = fb.video_request("pan", PROJECT, PROJECT, model="veo_3_1_i2v_lite")
+    await pw._configure(page, pw.parse_generation_spec(fb.RPC_GEN_VIDEO, freq))
+    assert [a for n, a in seen if n == "_click_radio_text"] == [("x1",)]
+    assert page.clicked == []
+
+
+class ConsentPage:
+    """Only the dialog; records which of its buttons is pressed."""
+
+    def __init__(self, shown):
+        self.shown, self.pressed, self.keyboard = shown, [], self
+
+    def locator(self, selector):
+        assert selector == "flow-upload-consent-dialog:visible"
+        page = self
+
+        class Button:
+            async def click(self):
+                page.pressed.append("Cancel")
+
+        class Dialog:
+            async def count(self):
+                return int(page.shown)
+
+            def locator(self, selector):
+                assert selector == "button"
+                return SimpleNamespace(first=Button())
+
+        return SimpleNamespace(first=Dialog())
+
+    async def wait_for_timeout(self, _ms):
+        pass
+
+    async def press(self, key):
+        self.pressed.append(key)
+
+
+async def test_upload_consent_is_declined_and_reported():
+    page = ConsentPage(shown=True)
+    with pytest.raises(RuntimeError, match="FLOW_UPLOAD_CONSENT_REQUIRED"):
+        await pw._require_upload_consent(page)
+    assert page.pressed == ["Cancel", "Escape"]
+
+
+async def test_no_consent_dialog_is_a_no_op():
+    page = ConsentPage(shown=False)
+    await pw._require_upload_consent(page)
+    assert page.pressed == []

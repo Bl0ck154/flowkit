@@ -51,6 +51,31 @@ def read_manifest_from_crx(path: Path) -> dict:
         return json.loads(archive.read("manifest.json").decode("utf-8"))
 
 
+def stage_without_page_scripts(extension_dir: Path, target: Path) -> None:
+    """Copy the extension without anything that runs inside Google's page.
+
+    The MAIN-world scripts replace Flow's reCAPTCHA with a vendored copy and wrap
+    its functions. Only the `extension` backend mints tokens that way. The
+    managed browser runs `playwright_ui`, where Flow submits by itself and must
+    see its own, unmodified reCAPTCHA.
+    """
+    shutil.copytree(extension_dir, target)
+    manifest_path = target / "manifest.json"
+    manifest = json.loads(manifest_path.read_text(encoding="utf-8"))
+    page_scripts = {
+        name
+        for entry in manifest.get("content_scripts", []) if entry.get("world") == "MAIN"
+        for name in entry.get("js", [])
+    }
+    manifest["content_scripts"] = [
+        entry for entry in manifest.get("content_scripts", []) if entry.get("world") != "MAIN"
+    ]
+    manifest.pop("web_accessible_resources", None)
+    for name in page_scripts:
+        (target / name).unlink()
+    manifest_path.write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
+
+
 def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--extension-dir", type=Path, default=Path("extension"))
@@ -59,6 +84,10 @@ def main() -> int:
     parser.add_argument("--expected-id")
     parser.add_argument("--feed-dir", type=Path)
     parser.add_argument("--feed-base-url", default="http://127.0.0.1:8110")
+    parser.add_argument(
+        "--keep-page-scripts", action="store_true",
+        help="keep the scripts injected into Flow (only for the `extension` backend)",
+    )
     args = parser.parse_args()
 
     extension_dir = args.extension_dir.resolve()
@@ -75,19 +104,27 @@ def main() -> int:
 
     packed_path = extension_dir.with_suffix(".crx")
     packed_path.unlink(missing_ok=True)
-    subprocess.run(
-        [
-            str(args.chrome),
-            f"--pack-extension={extension_dir}",
-            f"--pack-extension-key={args.key.resolve()}",
-        ],
-        check=True,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        text=True,
-    )
-    if not packed_path.exists():
-        raise SystemExit(f"Chrome did not produce {packed_path}")
+    with tempfile.TemporaryDirectory() as tmp:
+        source = extension_dir
+        if not args.keep_page_scripts:
+            source = Path(tmp) / extension_dir.name
+            stage_without_page_scripts(extension_dir, source)
+        subprocess.run(
+            [
+                str(args.chrome),
+                f"--pack-extension={source}",
+                f"--pack-extension-key={args.key.resolve()}",
+            ],
+            check=True,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT,
+            text=True,
+        )
+        built = source.with_suffix(".crx")
+        if not built.exists():
+            raise SystemExit(f"Chrome did not produce {built}")
+        if built != packed_path:
+            shutil.copyfile(built, packed_path)
 
     packed_manifest = read_manifest_from_crx(packed_path)
     packed_version = str(packed_manifest.get("version"))

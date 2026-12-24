@@ -23,6 +23,13 @@ The code integrated on 2026-11-09 merged the previously running deployment
 `1603d43` into `main` through PR #6. Its merged source tree was byte-identical
 to that deployment. The tracked repository should remain clean on the server.
 
+The managed extension build leaves out every script that runs inside Google's
+page: `package_extension.py` strips the vendored reCAPTCHA and the
+`hijack_bypass.js` / `injected.js` pair. On `playwright_ui` Flow submits by
+itself and must see its own reCAPTCHA; the old vendored copy left the page saying
+"Could not connect to the reCAPTCHA service". `--keep-page-scripts` restores them
+for the `extension` backend only.
+
 ## Upstream sync and temporary workspaces
 
 1. Record upstream and fork SHAs. Use a short-lived, isolated Git worktree for
