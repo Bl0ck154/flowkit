@@ -282,7 +282,9 @@ async def _clear_selected_media(page: Any) -> None:
         chips = page.locator("button.chip-container:visible")
         if await chips.count() == 0:
             return
-        overlay = chips.first.locator(".hover-icon-overlay")
+        # A reference left over from another mode is greyed out and carries its
+        # remove icon in a different container.
+        overlay = chips.first.locator(".hover-icon-overlay, .disabled-icon-container").first
         if not await overlay.count():
             raise RuntimeError("Flow selected media chip has no remove control")
         await overlay.click()
