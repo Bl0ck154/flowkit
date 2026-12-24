@@ -272,3 +272,94 @@ async def test_image_that_never_finishes_reports_its_id(monkeypatch):
     result = await client.generate_images("fox", PROJECT)
     assert MEDIA_ID in result["error"] and "not ready" in result["error"]
     assert submits == [fb.RPC_GEN_IMAGE]
+
+
+class PickerPage:
+    """Flow's asset picker: the old asset stays active after an upload."""
+
+    def __init__(self, uploading_polls=2, selectable=True):
+        self.polls, self.selectable = uploading_polls, selectable
+        self.active, self.wanted = "old", None
+
+    def locator(self, selector):
+        assert selector == "button.asset-item:visible"
+        return self
+
+    def filter(self, *, has_text):
+        self.wanted = has_text
+        return self
+
+    @property
+    def first(self):
+        return self
+
+    async def count(self):
+        return 1
+
+    async def inner_text(self):
+        self.polls -= 1
+        return f"Uploading {self.wanted}" if self.polls >= 0 else self.wanted
+
+    async def click(self):
+        assert self.polls < 0, "clicked while still uploading"
+        if self.selectable:
+            self.active = self.wanted
+
+    async def get_attribute(self, _name):
+        return "asset-item asset-item-active" if self.active == self.wanted else "asset-item"
+
+    async def wait_for_timeout(self, _ms):
+        pass
+
+
+async def test_upload_selects_its_own_tile_not_the_preselected_one():
+    page = PickerPage()
+    await pw._select_uploaded_asset(page, "new.jpg")
+    assert page.active == "new.jpg"
+
+
+async def test_unselected_upload_is_an_error_not_a_wrong_image():
+    with pytest.raises(RuntimeError, match="did not select"):
+        await pw._select_uploaded_asset(PickerPage(selectable=False), "new.jpg")
+
+
+class FramePage:
+    def __init__(self, attaches=True):
+        self.empty, self.filled, self.attaches = ["Start", "End"], [], attaches
+
+    def locator(self, selector):
+        page = self
+        items = self.empty if "empty-chip" in selector else self.filled
+
+        class Chip:
+            def __init__(self, at):
+                self.at = at
+
+            async def click(self):
+                if page.attaches:
+                    page.filled.append(items.pop(self.at))
+
+        class Chips:
+            first, last = Chip(0), Chip(-1)
+
+            async def count(self):
+                return len(items)
+
+        return Chips()
+
+    async def wait_for_timeout(self, _ms):
+        pass
+
+
+async def test_end_frame_uses_the_end_slot_after_start_is_filled(monkeypatch):
+    async def select(*_a, **_k):
+        pass
+
+    monkeypatch.setattr(pw, "cached_uploaded_media_path", lambda _id: None)
+    monkeypatch.setattr(pw, "_select_existing_media", select)
+    page, spec = FramePage(), SimpleNamespace(project_id=PROJECT)
+    await pw._attach_frame(page, spec, "a", 0)
+    await pw._attach_frame(page, spec, "b", 1)
+    assert page.filled == ["Start", "End"]
+    with pytest.raises(RuntimeError, match="did not attach"):
+        await pw._attach_frame(FramePage(attaches=False), spec, "a", 0)

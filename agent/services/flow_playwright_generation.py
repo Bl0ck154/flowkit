@@ -331,6 +331,29 @@ async def _commit_selected_asset(page: Any, *, wait_for_picker_close: bool = Tru
         await _wait_picker_closed(page)
 
 
+async def _select_uploaded_asset(page: Any, name: str, *, timeout_s: float = 60) -> None:
+    """Wait for this upload's own tile and make it the picker selection.
+
+    Flow keeps the previously highlighted asset selected, with "Add to prompt"
+    already enabled, so committing right after an upload attaches a wrong image.
+    """
+    tile = page.locator("button.asset-item:visible").filter(has_text=name).first
+    deadline = asyncio.get_running_loop().time() + timeout_s
+    while True:
+        if await tile.count():
+            if "Uploading" not in await tile.inner_text():
+                break
+        elif not await page.locator(".asset-list-viewport:visible").count():
+            return  # the picker attached the upload and closed by itself
+        if asyncio.get_running_loop().time() >= deadline:
+            raise TimeoutError(f"Flow did not finish uploading {name}")
+        await asyncio.sleep(.25)
+    await tile.click()
+    await page.wait_for_timeout(300)
+    if await tile.count() and "asset-item-active" not in (await tile.get_attribute("class") or ""):
+        raise RuntimeError(f"Flow picker did not select the uploaded {name}")
+
+
 async def _upload_local_media(page: Any, path: Path, *, wait_for_picker_close: bool = True) -> None:
     upload = page.locator("button.sidebar-upload-btn:visible").first
     if not await upload.count():
@@ -344,6 +367,7 @@ async def _upload_local_media(page: Any, path: Path, *, wait_for_picker_close: b
     await chooser.set_files(str(path))
     await page.wait_for_timeout(1000)
     await _require_upload_consent(page)
+    await _select_uploaded_asset(page, path.name)
     await _commit_selected_asset(page, wait_for_picker_close=wait_for_picker_close)
 
 
@@ -394,10 +418,12 @@ async def _select_existing_media(
 
 
 async def _attach_frame(page: Any, spec: UIGenerationSpec, media_id: str, index: int) -> None:
+    # A filled slot stops being an empty chip, so End is the last empty one
+    # both before and after Start is attached.
     slots = page.locator("button.empty-chip:visible")
-    if await slots.count() <= index:
+    if not await slots.count():
         raise RuntimeError(f"Flow frame slot {index} is unavailable")
-    await slots.nth(index).click()
+    await (slots.last if index else slots.first).click()
     await page.wait_for_timeout(500)
     local_path = cached_uploaded_media_path(media_id)
     if local_path is not None:
@@ -405,6 +431,12 @@ async def _attach_frame(page: Any, spec: UIGenerationSpec, media_id: str, index:
         await _upload_local_media(page, local_path)
     else:
         await _select_existing_media(page, spec.project_id, media_id)
+    filled = page.locator("button.chip-container:visible")
+    for _ in range(20):
+        if await filled.count() > index:
+            return
+        await page.wait_for_timeout(250)
+    raise RuntimeError(f"Flow did not attach frame {index}")
 
 
 async def _attach_ingredient(page: Any, spec: UIGenerationSpec, media_id: str) -> None:
