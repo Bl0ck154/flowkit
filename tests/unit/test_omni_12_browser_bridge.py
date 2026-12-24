@@ -76,3 +76,31 @@ def test_live_quote_above_estimate_fails_without_submitting():
             "Для створення буде використано стільки кредитів: 90",
             duration=15,resolution="720p",cap=100
         )
+
+
+@pytest.mark.parametrize("text,shown", [
+    ("Generating will use 60 credits", 60), ("Generating will use 90 credits", 90), ("no price", None),
+])
+def test_without_a_cap_no_price_blocks_generation(text, shown):
+    assert _validate_omni_12_credits(text, duration=15, resolution="720p") == shown
+
+
+@pytest.mark.parametrize("raw,cap", [(None, None), ("", None), ("20", 20)])
+async def test_cap_is_opt_in(monkeypatch, raw, cap):
+    from types import SimpleNamespace
+    from agent.services import flow_playwright_generation as pw
+
+    async def text():
+        return "60 credits"
+
+    async def wait(_ms):
+        pass
+
+    seen = []
+    monkeypatch.delenv("FLOW_OMNI12_MAX_CREDITS", raising=False)
+    if raw is not None:
+        monkeypatch.setenv("FLOW_OMNI12_MAX_CREDITS", raw)
+    monkeypatch.setattr(pw, "_validate_omni_12_credits", lambda _t, **kw: seen.append(kw["cap"]))
+    page = SimpleNamespace(wait_for_timeout=wait, locator=lambda _s: SimpleNamespace(inner_text=text))
+    await pw._check_omni_12_quote(page, 15, "720p")
+    assert seen == [cap]

@@ -246,34 +246,41 @@ async def _select_omni_12_duration(page: Any, seconds: int) -> None:
         raise RuntimeError(f"Omni 1.2 duration not selected: {seconds}s (index={selected})")
 
 
-def _validate_omni_12_credits(visible_text: str, *, duration: int, resolution: str, cap: int) -> int:
-    """Fail closed before generation if the UI price is unknown or over budget."""
+def _validate_omni_12_credits(
+    visible_text: str, *, duration: int, resolution: str, cap: int | None = None,
+) -> int | None:
+    """Compare Flow's visible price with the operator's optional credit cap.
+
+    Without a cap the price is informational and never blocks a generation.
+    """
     import re
     estimate = estimate_omni_12_credits(duration, resolution)
-    if cap < 0 or estimate > cap:
-        raise RuntimeError(f"Omni 1.2 generation requires {estimate} credits; limit is {cap}")
     tail = visible_text[-1500:]
     quote = (
         re.search(r"кредитів:\s*(\d+)", tail, re.I)
         or re.search(r"(\d+)\s+credits", tail, re.I)
         or re.search(r"credits?:\s*(\d+)", tail, re.I)
     )
-    if quote is None:
+    live = int(quote.group(1)) if quote else None
+    if cap is None:
+        if live != estimate:
+            logger.warning("Omni 1.2 price differs: Flow shows %s, expected %s", live, estimate)
+        return live
+    if live is None:
         raise RuntimeError("Flow's live Omni 1.2 credit quote is unavailable; aborting")
-    live = int(quote.group(1))
-    if live > estimate or live > cap:
+    if live > cap or live > estimate:
         raise RuntimeError(f"Flow wants {live} credits, over configured limit {cap} or estimate {estimate}")
     return live
 
 
 async def _check_omni_12_quote(page: Any, duration: int, resolution: str) -> None:
     """Check the current actual UI quote before touching Generate."""
-    cap = int(os.environ.get("FLOW_OMNI12_MAX_CREDITS", "20"))
+    raw = os.environ.get("FLOW_OMNI12_MAX_CREDITS", "").strip()
     # Angular updates this quote asynchronously after changing the slider.
     await page.wait_for_timeout(350)
     body = await page.locator("body").inner_text()
     _validate_omni_12_credits(
-        body, duration=duration, resolution=resolution, cap=cap
+        body, duration=duration, resolution=resolution, cap=int(raw) if raw else None
     )
 
 
