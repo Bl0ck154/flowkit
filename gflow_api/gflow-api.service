@@ -1,0 +1,22 @@
+[Unit]
+Description=Job API over gflow (Google Flow)
+After=network-online.target home-agent.mount
+Requires=home-agent.mount
+
+[Service]
+User=agent
+Group=agent
+Slice=agents.slice
+WorkingDirectory=/home/agent
+Environment=HOME=/home/agent TMPDIR=/home/agent/tmp DISPLAY=:1 LANG=C.UTF-8 PYTHONUNBUFFERED=1
+Environment=PATH=/home/agent/.local/bin:/usr/local/bin:/usr/bin:/bin
+ExecStart=/usr/bin/python3 -I /opt/gflow-api/gflow_api.py
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/home/agent /tmp
+InaccessiblePaths=/data/home
+
+[Install]
+WantedBy=multi-user.target
