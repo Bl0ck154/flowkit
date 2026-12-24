@@ -363,3 +363,37 @@ async def test_end_frame_uses_the_end_slot_after_start_is_filled(monkeypatch):
     assert page.filled == ["Start", "End"]
     with pytest.raises(RuntimeError, match="did not attach"):
         await pw._attach_frame(FramePage(attaches=False), spec, "a", 0)
+
+
+@pytest.mark.parametrize("control", [".hover-icon-overlay", ".disabled-icon-container"])
+async def test_leftover_media_is_cleared_whether_active_or_greyed_out(control):
+    chips = ["left", "over"]
+
+    class Overlay:
+        def __init__(self, found):
+            self.found, self.first = found, self
+
+        async def count(self):
+            return int(self.found)
+
+        async def click(self):
+            chips.pop()
+
+    class Chip:
+        def locator(self, selector):
+            return Overlay(control in selector.split(", "))
+
+    class Page:
+        first = Chip()
+
+        def locator(self, _selector):
+            return self
+
+        async def count(self):
+            return len(chips)
+
+        async def wait_for_timeout(self, _ms):
+            pass
+
+    await pw._clear_selected_media(Page())
+    assert chips == []
