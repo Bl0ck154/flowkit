@@ -418,10 +418,12 @@ async def _select_existing_media(
 
 
 async def _attach_frame(page: Any, spec: UIGenerationSpec, media_id: str, index: int) -> None:
+    # A filled slot stops being an empty chip, so End is the last empty one
+    # both before and after Start is attached.
     slots = page.locator("button.empty-chip:visible")
-    if await slots.count() <= index:
+    if not await slots.count():
         raise RuntimeError(f"Flow frame slot {index} is unavailable")
-    await slots.nth(index).click()
+    await (slots.last if index else slots.first).click()
     await page.wait_for_timeout(500)
     local_path = cached_uploaded_media_path(media_id)
     if local_path is not None:
@@ -429,6 +431,12 @@ async def _attach_frame(page: Any, spec: UIGenerationSpec, media_id: str, index:
         await _upload_local_media(page, local_path)
     else:
         await _select_existing_media(page, spec.project_id, media_id)
+    filled = page.locator("button.chip-container:visible")
+    for _ in range(20):
+        if await filled.count() > index:
+            return
+        await page.wait_for_timeout(250)
+    raise RuntimeError(f"Flow did not attach frame {index}")
 
 
 async def _attach_ingredient(page: Any, spec: UIGenerationSpec, media_id: str) -> None:
