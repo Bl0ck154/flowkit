@@ -22,7 +22,11 @@ capabilities currently wired by Flow Kit.
 
 Current Flow UI model ids observed on the migrated frontend:
 
-- `GEM_PIX_2` — Nano Banana Pro (default)
+- `GEM_PIX_2` — Nano Banana Pro (default). Flow's menu replaced it with Nano
+  Banana 3 in December 2026; the `playwright_ui` backend then picks Nano Banana 3
+  and logs a warning
+- `PAPER_VOLCANO` — Nano Banana 3 (`NANO_BANANA_3`). Selected by menu label on
+  `playwright_ui`; the direct wire spelling is unconfirmed on other backends
 - `BELUGA` — Nano Banana 2.1; `BELUGA_THINKING_LOW` / `_MED` / `_HIGH` are its
   thinking variants (accepted, not yet exercised live)
 - `HARBOR_SEAL` — Nano Banana 2 Lite

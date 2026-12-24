@@ -16,9 +16,17 @@ def is_omni_12_label(value: str) -> bool:
     return all(term in tokens for term in ("omni", "1.2", "flash"))
 
 
+def _banana_name(value: str) -> str:
+    text = " ".join(str(value).replace("arrow_drop_down", " ").split()).casefold()
+    return text[text.find("nano banana"):] if "nano banana" in text else ""
+
+
 def matches_model_label(shown: str, requested: str) -> bool:
     if is_omni_12_label(requested):
         return is_omni_12_label(shown)
+    if str(requested).startswith("Nano Banana"):
+        # Exact: "Nano Banana 2" is a prefix of both "2 Lite" and "2.1".
+        return _banana_name(shown) == _banana_name(requested)
     return str(requested).strip().casefold() in str(shown).casefold()
 
 

@@ -58,7 +58,8 @@ Display in a readable table:
 
 | Key | Model |
 |-----|-------|
-| NANO_BANANA_PRO | `GEM_PIX_2` |
+| NANO_BANANA_3 | `PAPER_VOLCANO` (UI backend; wire id unconfirmed) |
+| NANO_BANANA_PRO | `GEM_PIX_2` (UI backend falls forward to Nano Banana 3) |
 | NANO_BANANA_2_1 | `BELUGA` |
 | NANO_BANANA_2 | `BELUGA` (was `NARWHAL`, retired) |
 | NANO_BANANA_2_LITE | `HARBOR_SEAL` |

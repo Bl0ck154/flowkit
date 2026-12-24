@@ -17,7 +17,7 @@ from dataclasses import asdict
 from typing import Any
 
 from agent.services.flow_ui_generation import (
-    _IMAGE_MODEL_LABELS,
+    image_model_labels,
     _image_aspect_icon,
     _picker_asb_url,
     _video_aspect_icon,
@@ -209,7 +209,7 @@ async def run_remote_ui_generation(
         "countLabel": f"x{max(1, min(4, spec.count))}" if spec.kind == "image" else "x1",
     }
     if spec.kind == "image":
-        ui["modelLabel"] = _IMAGE_MODEL_LABELS.get(spec.model, "Nano Banana 2")
+        ui["modelLabel"] = image_model_labels(spec.model)[-1]
     else:
         ui.update({
             "submodeIcon": "crop_free" if spec.kind in {"first_frame", "first_last"} else "chrome_extension",

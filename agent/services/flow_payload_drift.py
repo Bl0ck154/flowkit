@@ -173,6 +173,13 @@ def compare_and_record(rpcid: str, expected_freq: str, actual_post_data: str, *,
     now = datetime.now(timezone.utc).isoformat()
     sensitive = _sensitive_values(spec)
     try:
+        actual_rpcid = json.loads(_actual_freq(actual_post_data))[0][0][0]
+        if actual_rpcid != rpcid and actual_rpcid in fb.accepted_rpcids(rpcid):
+            # A different message type: a field-by-field diff would be noise.
+            _state.update(checks=_state["checks"] + 1, last_checked_at=now,
+                          last_rpc=actual_rpcid, last_match=None)
+            return {"detected": False, "rpcid": rpcid, "rpc_variant": actual_rpcid,
+                    "checked_at": now, "differences": []}
         expected = _canonical_inner(rpcid, _inner_payload(expected_freq), sensitive=sensitive)
         actual = _canonical_inner(rpcid, _inner_payload(_actual_freq(actual_post_data)), sensitive=sensitive)
         expected_fp = _fingerprint(expected)

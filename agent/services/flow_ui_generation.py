@@ -301,11 +301,28 @@ def parse_generation_spec(rpcid: str, freq: str) -> UIGenerationSpec:
     raise ValueError(f"UI generation is unsupported for RPC {rpcid}")
 
 
+#: Menu labels per wire id, best match first. Flow swapped Nano Banana Pro for
+#: Nano Banana 3 in December 2026, so a retired model lists its successor last.
 _IMAGE_MODEL_LABELS = {
-    "GEM_PIX_2": "Nano Banana Pro",
-    "NARWHAL": "Nano Banana 2",
-    "HARBOR_SEAL": "Nano Banana 2 Lite",
+    "GEM_PIX_2": ("Nano Banana Pro", "Nano Banana 3"),
+    "PAPER_VOLCANO": ("Nano Banana 3",),
+    "BELUGA": ("Nano Banana 2.1",),
+    "BELUGA_THINKING_LOW": ("Nano Banana 2.1",),
+    "BELUGA_THINKING_MED": ("Nano Banana 2.1",),
+    "BELUGA_THINKING_HIGH": ("Nano Banana 2.1",),
+    "NARWHAL": ("Nano Banana 2", "Nano Banana 2.1"),
+    "HARBOR_SEAL": ("Nano Banana 2 Lite",),
 }
+
+
+def image_model_labels(model: str) -> tuple[str, ...]:
+    """UI labels for a wire id; refuse to guess rather than run another model."""
+    try:
+        return _IMAGE_MODEL_LABELS[model]
+    except KeyError:
+        raise RuntimeError(
+            f"UI_GENERATION_UNSUPPORTED: no Flow menu label known for image model {model}"
+        ) from None
 
 
 def _video_model_label(model: str) -> str:
@@ -744,7 +761,7 @@ async def _configure_ui_once(cdp: _CDP, spec: UIGenerationSpec) -> None:
             raise RuntimeError("UI_GENERATION_UNSUPPORTED: base-image editing is not yet mapped")
         await _click_radio_icon(cdp, "image")
         await _click_radio_icon(cdp, _image_aspect_icon(spec.aspect))
-        await _select_model(cdp, _IMAGE_MODEL_LABELS.get(spec.model, "Nano Banana 2"))
+        await _select_model(cdp, image_model_labels(spec.model)[-1])
         await _click_radio_text(cdp, f"x{max(1, min(4, spec.count))}")
         # Close settings through a trusted click before adding prompt ingredients.
         await cdp.trusted_click("document.querySelector('button.settings-trigger-button')")
@@ -823,7 +840,7 @@ async def _response_body_for_rpc(cdp: _CDP, rpcid: str, timeout: float) -> tuple
         params = event.get("params", {})
         if method == "Network.requestWillBeSent":
             req = params.get("request", {})
-            if rpcid in req.get("postData", "") and "batchexecute" in req.get("url", ""):
+            if any(r in req.get("postData", "") for r in fb.accepted_rpcids(rpcid)) and "batchexecute" in req.get("url", ""):
                 request_id = params.get("requestId")
                 request_post_data = str(req.get("postData") or "")
         elif request_id and params.get("requestId") == request_id and method == "Network.responseReceived":

@@ -598,6 +598,7 @@ curl -X POST http://127.0.0.1:8100/api/flow/generate-image \
 Available configured image families include:
 
 ```text
+NANO_BANANA_3
 NANO_BANANA_PRO
 NANO_BANANA_2
 NANO_BANANA_2_LITE
