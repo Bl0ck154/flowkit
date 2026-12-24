@@ -205,12 +205,12 @@ async def _select_model(page: Any, wanted: str | tuple[str, ...]) -> None:
     await page.wait_for_timeout(300)
 
 
-async def _select_image_resolution(page: Any, resolution: str) -> None:
-    """Pin native 1k/2k where the model offers it; Flow remembers the last pick."""
+async def _select_optional_radio(page: Any, label: str) -> None:
+    """Pick a setting only where the selected model offers it."""
     buttons = page.locator('button[role="radio"]:visible')
     for i in range(await buttons.count()):
         item = buttons.nth(i)
-        if (await item.inner_text()).strip().casefold() == resolution.casefold():
+        if (await item.inner_text()).strip().casefold() == label.casefold():
             if await item.get_attribute("aria-checked") != "true":
                 await item.click()
                 await page.wait_for_timeout(200)
@@ -286,6 +286,25 @@ async def _wait_picker_closed(page: Any, timeout_ms: int = 15_000) -> None:
         await viewport.wait_for(state="hidden", timeout=timeout_ms)
 
 
+async def _require_upload_consent(page: Any) -> None:
+    """Stop at Flow's upload-rights dialog.
+
+    It is a legal statement by the account owner, so FlowKit never accepts it.
+    Cancel it to leave the shared browser usable, and say what a person must do.
+    """
+    dialog = page.locator("flow-upload-consent-dialog:visible").first
+    if not await dialog.count():
+        return
+    await dialog.locator("button").first.click()  # Cancel
+    await page.wait_for_timeout(300)
+    await page.keyboard.press("Escape")
+    raise RuntimeError(
+        "FLOW_UPLOAD_CONSENT_REQUIRED: Flow asks the account owner to confirm rights "
+        "to uploaded images. Upload one image by hand in FlowKit's Flow browser, "
+        "read the dialog and accept it, then retry"
+    )
+
+
 async def _commit_selected_asset(page: Any, *, wait_for_picker_close: bool = True) -> None:
     add = page.locator("button.detail-add-to-prompt-btn:visible").first
     if await add.count():
@@ -315,6 +334,8 @@ async def _upload_local_media(page: Any, path: Path, *, wait_for_picker_close: b
         await upload.click()
     chooser = await chooser_info.value
     await chooser.set_files(str(path))
+    await page.wait_for_timeout(1000)
+    await _require_upload_consent(page)
     await _commit_selected_asset(page, wait_for_picker_close=wait_for_picker_close)
 
 
@@ -445,7 +466,7 @@ async def _configure(page: Any, spec: UIGenerationSpec) -> None:
         await _click_radio_icon(page, "image")
         await _click_radio_icon(page, _image_aspect_icon(spec.aspect))
         await _select_model(page, image_model_labels(spec.model))
-        await _select_image_resolution(page, _IMAGE_RESOLUTION)
+        await _select_optional_radio(page, _IMAGE_RESOLUTION)
         thinking = _THINKING_LABELS.get(spec.model.rpartition("_THINKING_")[2])
         if thinking:
             await _click_radio_text(page, thinking)
@@ -459,11 +480,16 @@ async def _configure(page: Any, spec: UIGenerationSpec) -> None:
         await _click_radio_icon(page, "videocam")
         await _click_radio_icon(page, "crop_free" if spec.kind in {"first_frame", "first_last"} else "chrome_extension")
         await _click_radio_icon(page, _video_aspect_icon(spec.aspect))
-        await _select_model(page, _video_model_label(spec.model))
+        label = _video_model_label(spec.model)
+        await _select_model(page, label)
         if spec.resolution:
-            await _click_radio_text(page, spec.resolution)
+            if label.startswith("Veo"):
+                # Veo has one fixed output size and shows no resolution control.
+                await _select_optional_radio(page, spec.resolution)
+            else:
+                await _click_radio_text(page, spec.resolution)
         if spec.duration_s:
-            if is_omni_12_label(_video_model_label(spec.model)):
+            if is_omni_12_label(label):
                 await _select_omni_12_duration(page, spec.duration_s)
                 await _check_omni_12_quote(page, spec.duration_s, spec.resolution or "720p")
             else:
