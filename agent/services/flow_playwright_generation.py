@@ -331,6 +331,29 @@ async def _commit_selected_asset(page: Any, *, wait_for_picker_close: bool = Tru
         await _wait_picker_closed(page)
 
 
+async def _select_uploaded_asset(page: Any, name: str, *, timeout_s: float = 60) -> None:
+    """Wait for this upload's own tile and make it the picker selection.
+
+    Flow keeps the previously highlighted asset selected, with "Add to prompt"
+    already enabled, so committing right after an upload attaches a wrong image.
+    """
+    tile = page.locator("button.asset-item:visible").filter(has_text=name).first
+    deadline = asyncio.get_running_loop().time() + timeout_s
+    while True:
+        if await tile.count():
+            if "Uploading" not in await tile.inner_text():
+                break
+        elif not await page.locator(".asset-list-viewport:visible").count():
+            return  # the picker attached the upload and closed by itself
+        if asyncio.get_running_loop().time() >= deadline:
+            raise TimeoutError(f"Flow did not finish uploading {name}")
+        await asyncio.sleep(.25)
+    await tile.click()
+    await page.wait_for_timeout(300)
+    if await tile.count() and "asset-item-active" not in (await tile.get_attribute("class") or ""):
+        raise RuntimeError(f"Flow picker did not select the uploaded {name}")
+
+
 async def _upload_local_media(page: Any, path: Path, *, wait_for_picker_close: bool = True) -> None:
     upload = page.locator("button.sidebar-upload-btn:visible").first
     if not await upload.count():
@@ -344,6 +367,7 @@ async def _upload_local_media(page: Any, path: Path, *, wait_for_picker_close: b
     await chooser.set_files(str(path))
     await page.wait_for_timeout(1000)
     await _require_upload_consent(page)
+    await _select_uploaded_asset(page, path.name)
     await _commit_selected_asset(page, wait_for_picker_close=wait_for_picker_close)
 
 
