@@ -78,7 +78,18 @@ async def _wait_editor(page: Any) -> None:
     await page.wait_for_timeout(500)
 
 
+async def _decline_upload_consent(page: Any) -> bool:
+    """Press Cancel on Flow's upload-rights dialog, which ignores Escape."""
+    dialog = page.locator("flow-upload-consent-dialog:visible").first
+    if not await dialog.count():
+        return False
+    await dialog.locator("button").first.click()  # Cancel comes first
+    await page.wait_for_timeout(300)
+    return True
+
+
 async def _dismiss_overlays(page: Any) -> None:
+    await _decline_upload_consent(page)
     cookie = page.locator(".glue-cookie-notification-bar__accept:visible").first
     if await cookie.count():
         await cookie.click()
@@ -292,11 +303,8 @@ async def _require_upload_consent(page: Any) -> None:
     It is a legal statement by the account owner, so FlowKit never accepts it.
     Cancel it to leave the shared browser usable, and say what a person must do.
     """
-    dialog = page.locator("flow-upload-consent-dialog:visible").first
-    if not await dialog.count():
+    if not await _decline_upload_consent(page):
         return
-    await dialog.locator("button").first.click()  # Cancel
-    await page.wait_for_timeout(300)
     await page.keyboard.press("Escape")
     raise RuntimeError(
         "FLOW_UPLOAD_CONSENT_REQUIRED: Flow asks the account owner to confirm rights "
